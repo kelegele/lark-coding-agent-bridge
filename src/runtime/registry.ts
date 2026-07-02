@@ -47,6 +47,10 @@ export interface ProcessEntry {
    * WS handshake — undefined until the connection is up, or on processes
    * registered by older versions of the bridge. */
   botName?: string;
+  /** IPC socket path for `card send` (PR1c). Undefined on older daemons. */
+  ipcSocket?: string;
+  /** IPC auth secret for `card send` (PR1c). Undefined on older daemons. */
+  ipcSecret?: string;
 }
 
 interface RegistryFile {
@@ -166,7 +170,7 @@ export async function unregister(id: string, registryFile: string = paths.proces
  */
 export async function updateEntry(
   id: string,
-  patch: Partial<Pick<ProcessEntry, 'appId' | 'tenant' | 'configPath' | 'botName'>>,
+  patch: Partial<Pick<ProcessEntry, 'appId' | 'tenant' | 'configPath' | 'botName' | 'ipcSocket' | 'ipcSecret'>>,
   registryFile: string = paths.processesFile,
 ): Promise<void> {
   await withRegistryFileLock(registryFile, async () => {

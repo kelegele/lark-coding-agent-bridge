@@ -2,10 +2,13 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { resolveAppPaths } from '../../../src/config/app-paths';
+import { withProfileAndAppLocks } from '../../../src/runtime/locks';
 import {
   readAndPrune,
   register,
   unregister,
+  updateEntry,
   type ProcessEntry,
 } from '../../../src/runtime/registry';
 
@@ -71,6 +74,44 @@ describe('process registry', () => {
     });
 
     await unregister(registered.id, registryFile);
+  });
+
+  it('updateEntry persists ipcSocket and ipcSecret', async () => {
+    const root = await makeRoot();
+    const registryFile = join(root, 'registry', 'processes.json');
+    const target = entry({ id: 'ipc1', profileName: 'claude', appId: 'cli_ipc', agentKind: 'claude' });
+    await writeJson(registryFile, { entries: [target] });
+
+    const lockedPaths = resolveAppPaths({ rootDir: root, profile: 'claude' });
+    await withProfileAndAppLocks(lockedPaths, 'cli_ipc', 'claude', async () => {
+      await updateEntry('ipc1', { ipcSocket: '/tmp/ipc.sock', ipcSecret: 'secret123' }, registryFile);
+    });
+
+    const live = readAndPrune(registryFile);
+    const found = live.find((e) => e.id === 'ipc1');
+    expect(found).toBeDefined();
+    expect(found?.ipcSocket).toBe('/tmp/ipc.sock');
+    expect(found?.ipcSecret).toBe('secret123');
+  });
+
+  it('updateEntry without ipc fields does not clear existing ones', async () => {
+    const root = await makeRoot();
+    const registryFile = join(root, 'registry', 'processes.json');
+    const target = entry({ id: 'ipc2', profileName: 'claude', appId: 'cli_ipc2', agentKind: 'claude' });
+    await writeJson(registryFile, { entries: [target] });
+
+    const lockedPaths = resolveAppPaths({ rootDir: root, profile: 'claude' });
+    await withProfileAndAppLocks(lockedPaths, 'cli_ipc2', 'claude', async () => {
+      await updateEntry('ipc2', { ipcSocket: '/tmp/ipc2.sock', ipcSecret: 'secret456' }, registryFile);
+      await updateEntry('ipc2', { botName: 'bot' }, registryFile);
+    });
+
+    const live = readAndPrune(registryFile);
+    const found = live.find((e) => e.id === 'ipc2');
+    expect(found).toBeDefined();
+    expect(found?.ipcSocket).toBe('/tmp/ipc2.sock');
+    expect(found?.ipcSecret).toBe('secret456');
+    expect(found?.botName).toBe('bot');
   });
 });
 
