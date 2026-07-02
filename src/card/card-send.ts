@@ -11,9 +11,11 @@ export interface CardSendOperator {
  * The agent does NOT set bridge_token — it only sets `__bridge_cb: true`
  * (and optionally `action`); this function fills in the signed token.
  *
- * Walks: body.elements, column_set.columns[].elements, behaviors[].value,
- * and any nested object carrying a `value` field. Recurses through arrays
- * and plain objects so unknown layouts are covered.
+ * Walks body.elements, column_set.columns[].elements, behaviors[].value,
+ * and any nested object carrying a `value` field — but treats a button's
+ * own `value` payload as a leaf (does not recurse into it). Button values
+ * are expected to be flat; if a future card nests buttons inside a value,
+ * the walk would need extending.
  */
 export function signCardButtons(
   card: unknown,

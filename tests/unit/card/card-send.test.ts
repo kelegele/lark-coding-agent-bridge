@@ -115,6 +115,26 @@ describe('signCardButtons', () => {
     expect(auth.verify(v.bridge_token as string, { resolvedScope: 'oc_1:om_thread', chatId: 'oc_1', action: 'a' }).ok).toBe(true);
     expect(auth.verify(v.bridge_token as string, { resolvedScope: 'oc_1', chatId: 'oc_1', action: 'a' }).ok).toBe(false);
   });
+
+  it('does not mutate the input card', async () => {
+    const auth = await makeAuth();
+    const card = {
+      elements: [
+        { tag: 'button', value: { __bridge_cb: true, action: 'a', choice: 'x' } },
+        { tag: 'button', value: { cmd: 'ws.use' } },
+      ],
+    };
+    const snapshot = structuredClone(card);
+    const signed = signCardButtons(card, auth, 'oc_1', 'oc_1', 60_000);
+    // Input card is unchanged — no bridge_token leaked onto the original.
+    expect(card).toEqual(snapshot);
+    // Output is a different object with the token filled in.
+    expect(signed).not.toBe(card);
+    const signedBtn = (signed as typeof card).elements[0]!.value as Record<string, unknown>;
+    const inputBtn = card.elements[0]!.value as Record<string, unknown>;
+    expect(signedBtn.bridge_token).toMatch(/^bridge_card\.v1\./);
+    expect(inputBtn.bridge_token).toBeUndefined();
+  });
 });
 
 describe('stripCardSendMarker', () => {
