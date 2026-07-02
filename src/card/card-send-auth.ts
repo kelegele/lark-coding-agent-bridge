@@ -63,6 +63,11 @@ export class CardSendAuth {
     this.createNonce = opts.createNonce ?? (() => randomBytes(16).toString('base64url'));
   }
 
+  /**
+   * Sign a card-send token. `ttlMs` is the token's full lifetime — callers
+   * MUST include any wait-buffer so the token outlives the click-wait window.
+   * The daemon handler (PR1c) passes `timeoutMs + 60_000` (see spec §4.1).
+   */
   sign(input: CardSendSignInput): string {
     const key = this.signingKey();
     const payload: CardSendPayload = {

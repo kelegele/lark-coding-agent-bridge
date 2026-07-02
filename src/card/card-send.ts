@@ -16,6 +16,10 @@ export interface CardSendOperator {
  * own `value` payload as a leaf (does not recurse into it). Button values
  * are expected to be flat; if a future card nests buttons inside a value,
  * the walk would need extending.
+ *
+ * `ttlMs` is the token's full lifetime; callers should include a buffer
+ * beyond the click-wait timeout (spec §4.1: timeoutMs + 60s) so the token
+ * does not expire before the waiter times out.
  */
 export function signCardButtons(
   card: unknown,
