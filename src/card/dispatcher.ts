@@ -5,6 +5,9 @@ import type { ChatModeCache } from '../bot/chat-mode-cache';
 import type { PendingQueue } from '../bot/pending-queue';
 import type { ProcessPool } from '../bot/process-pool';
 import type { CallbackAuth } from './callback-auth';
+import type { CardSendAuth } from './card-send-auth';
+import type { CardSendWaiters } from './card-send-waiter';
+import { stripCardSendMarker } from './card-send';
 import { runCommandHandler, type CommandContext, type Controls } from '../commands';
 import { log } from '../core/logger';
 import { canUseDm, canUseGroup } from '../policy/access';
@@ -39,6 +42,8 @@ export interface CardDispatchDeps {
   callbackAuth?: CallbackAuth;
   callbackPolicyFingerprint?: string;
   callbackPolicyFingerprintForScope?: (scope: string) => string | undefined;
+  cardSendAuth?: CardSendAuth;
+  cardSendWaiters?: CardSendWaiters;
 }
 
 export async function handleCardAction(deps: CardDispatchDeps): Promise<void> {
@@ -79,6 +84,26 @@ export async function handleCardAction(deps: CardDispatchDeps): Promise<void> {
   if (LEGACY_CLAUDE_CALLBACK_MARKER in payload) {
     log.info('cardAction', 'skip-legacy-callback-marker', { scope });
     return;
+  }
+
+  // Agent-driven card-send callback (bridge_card.v1): route to the card-send
+  // waiter BEFORE the cmd branch. A bridge_card.v1 token means the button was
+  // signed by the daemon's CardSendAuth for a `card send` flow — it never
+  // carries a cmd the bridge should run. bridge_cb.v1 tokens and tokenless
+  // cmd cards fall through to the existing cmd / forwardToAgent paths.
+  if (BRIDGE_CALLBACK_MARKER in payload) {
+    const token = typeof payload.bridge_token === 'string' ? payload.bridge_token : '';
+    if (token.startsWith('bridge_card.v1.')) {
+      const action = typeof payload.action === 'string' ? payload.action : 'card_send';
+      if (!verifyCardSendToken(deps, payload, scope, action)) return;
+      const stripped = stripCardSendMarker(payload, formValue, {
+        openId: operatorId,
+        name: deps.evt.operator.name,
+      });
+      if (deps.cardSendWaiters?.tryResolve(scope, deps.evt.messageId, stripped)) return;
+      log.info('cardAction', 'card-send-no-waiter', { scope, messageId: deps.evt.messageId });
+      return;
+    }
   }
 
   const cmd = typeof payload.cmd === 'string' ? payload.cmd : '';
@@ -248,6 +273,31 @@ function verifyBridgeToken(
       reason: result.reason,
     });
     log.warn('callback', 'denied', { scope, action, reason: result.reason });
+    return false;
+  }
+  return true;
+}
+
+function verifyCardSendToken(
+  deps: CardDispatchDeps,
+  payload: Record<string, unknown>,
+  scope: string,
+  action: string,
+): boolean {
+  const token = typeof payload.bridge_token === 'string' ? payload.bridge_token : '';
+  if (!deps.cardSendAuth || !token) {
+    log.info('cardAction', 'skip-card-send-auth-missing', { scope, action });
+    log.warn('card-send', 'denied', { scope, action, reason: 'missing-token-or-auth' });
+    return false;
+  }
+  const result = deps.cardSendAuth.verify(token, {
+    resolvedScope: scope,
+    chatId: deps.evt.chatId,
+    action,
+  });
+  if (!result.ok) {
+    log.info('cardAction', 'skip-card-send-auth-failed', { scope, action, reason: result.reason });
+    log.warn('card-send', 'denied', { scope, action, reason: result.reason });
     return false;
   }
   return true;
