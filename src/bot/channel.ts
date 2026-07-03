@@ -4,7 +4,7 @@ import type {
   NormalizedMessage,
 } from '@larksuite/channel';
 import { createLarkChannel } from '@larksuite/channel';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { claudeCapability, codexCapability } from '../agent/capability';
 import {
@@ -507,6 +507,18 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
       // from env first.
       process.env.LARK_CHANNEL_IPC_SOCKET = ipcSocketPath;
       process.env.LARK_CHANNEL_IPC_SECRET = ipcSecret;
+      // Also expose the daemon's own bin path so the agent can invoke
+      // `node "$LARK_CHANNEL_BIN" card send` without depending on
+      // lark-channel-bridge being in PATH (npx install / local bin run).
+      const argv1 = process.argv[1];
+      if (argv1) {
+        try {
+          process.env.LARK_CHANNEL_BIN = resolve(argv1);
+        } catch {
+          // argv1 is a PATH-resolved name (e.g. npx global shim); leave unset,
+          // the agent falls back to `lark-channel-bridge` from PATH.
+        }
+      }
     } catch (err) {
       log.warn('ipc', 'start-failed', {
         message: err instanceof Error ? err.message : String(err),

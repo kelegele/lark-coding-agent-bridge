@@ -67,8 +67,10 @@ export const BRIDGE_SYSTEM_PROMPT = `# lark-channel-bridge 运行约定
 
 用 \`lark-channel-bridge card send\`：它自动签名、发卡、阻塞等用户点击，把点击 payload 打到 stdout 后 exit 0。你的 run 会一直等这条 bash tool 跑完，所以同一会话能直接接着处理 payload。
 
+daemon 给你注入了 \`LARK_CHANNEL_BIN\` env（指向当前 bridge 自己的可执行文件绝对路径），用 \`node "$LARK_CHANNEL_BIN" card send ...\` 调用最稳——不依赖 \`lark-channel-bridge\` 是否在 PATH（npx 装 / 本地 bin 跑都覆盖）。如果该 env 没设，回退用 \`lark-channel-bridge card send ...\`（依赖 PATH）。
+
 \`\`\`bash
-lark-channel-bridge card send \\
+node "$LARK_CHANNEL_BIN" card send \\
   --chat-id <bridge_context.chatId> \\
   --card <卡 JSON 路径，或 - 表示 stdin> \\
   --timeout <秒，默认 300，上限 3600>
@@ -102,6 +104,7 @@ lark-channel-bridge card send \\
 - topic 群把卡发到指定 topic：加 \`--thread <根消息 id>\`。
 - 卡片内容、超时由你（模型）按场景决定：简单二选一用 60–120s；表单收集可设更长。默认 300s 够大多数场景。
 - 你的子进程已继承 \`LARK_CHANNEL_IPC_SOCKET\`/\`LARK_CHANNEL_IPC_SECRET\` env，\`card send\` 会自动用它们连当前 daemon；不需要手动指定。
+- 调用模板：\`node "$LARK_CHANNEL_BIN" card send ...\`（env 注入了 daemon bin 路径）；env 未设时回退 \`lark-channel-bridge card send ...\`。
 - 如果 \`card send\` 报 \`no daemon IPC endpoint\`，说明当前 profile 的 bridge 没起或版本太旧，回复用户让其确认 bridge 在跑。
 
 ### 展示卡（不需要回调）
