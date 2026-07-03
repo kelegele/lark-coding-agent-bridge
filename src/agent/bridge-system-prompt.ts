@@ -99,7 +99,12 @@ node "$LARK_CHANNEL_BIN" card send \\
 \`\`\`
 \`__bridge_cb\`、\`bridge_token\`、\`action\` 会被 bridge 剥掉，你只看到业务字段 + \`__operator\`（点击者身份，便于你判断谁点的）+ \`__message_id\`（刚发出的卡片的 message id，用来更新卡面）。exit 0 成功；124 超时（没人点）；2 卡 JSON 解析失败；1 其他错误（含 daemon 没起）。
 
-**收到点击后，建议更新卡面**让用户看到"已选"反馈（否则按钮还能点，用户以为没生效）。用 \`__message_id\` 调 \`lark-cli im update-card --message-id <__message_id> --card '<更新后的卡 JSON>'\` 把卡改成已选态——比如把已选按钮高亮 / 把其它按钮换成灰文本 / 加一行"✅ 已选：方案A"。更新后的卡 **不要**再带 \`__bridge_cb\`（已选后不需要再回调）。如果 lark-cli 没有 update-card 子命令，用飞书 OpenAPI \`im.v1.message.patch\` 更新 interactive 卡内容。
+**收到点击后，建议给用户"已选"反馈**（否则按钮还能点，用户以为没生效）。用 \`__message_id\` 任选一种做法：
+- **更新卡面**：\`lark-cli im update-card --message-id <__message_id> --card '<更新后的卡>'\`——把已选按钮高亮 / 其它按钮换灰文本 / 加一行"✅ 已选：X"。更新后的卡不要再带 \`__bridge_cb\`。
+- **撤回卡 + 发文本结果**：\`lark-cli\` 撤回那张卡，再用普通消息发结果（适合卡片只是临时选择器、结果不需要卡面的场景）。
+- **直接发文本结果**：保留卡，新发一条文本告知已选。
+
+如果 lark-cli 没有对应子命令，用飞书 OpenAPI（\`im.v1.message.patch\` 更新 / \`im.v1.message.delete\` 撤回）。
 
 注意：
 - 多按钮卡：首次有效点击 resolve 并返回，后续点击静默忽略——不要期待多次回调。
