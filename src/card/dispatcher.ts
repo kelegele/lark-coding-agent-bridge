@@ -105,12 +105,19 @@ export async function handleCardAction(deps: CardDispatchDeps): Promise<void> {
       // text result. Best-effort: recall failure is logged, not fatal.
       const waiter = deps.cardSendWaiters?.get(scope, deps.evt.messageId);
       if (waiter) {
-        deps.channel.recallMessage(deps.evt.messageId).catch((err) =>
+        try {
+          deps.channel.recallMessage(deps.evt.messageId).catch((err) =>
+            log.warn('cardAction', 'card-send-recall-failed', {
+              messageId: deps.evt.messageId,
+              err: err instanceof Error ? err.message : String(err),
+            }),
+          );
+        } catch (err) {
           log.warn('cardAction', 'card-send-recall-failed', {
             messageId: deps.evt.messageId,
             err: err instanceof Error ? err.message : String(err),
-          }),
-        );
+          });
+        }
       }
       if (deps.cardSendWaiters?.tryResolve(scope, deps.evt.messageId, stripped)) {
         log.info('cardAction', 'card-send-resolved', {
