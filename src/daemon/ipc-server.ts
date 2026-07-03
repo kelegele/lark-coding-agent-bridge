@@ -98,7 +98,11 @@ export class IpcServer {
         waiters: this.opts.cardSendWaiters,
         timeoutMs: req.timeoutMs,
       });
-      const resp: CardSendResponse = { id: req.id, ok: true, result: result.payload };
+      const resp: CardSendResponse = {
+        id: req.id,
+        ok: true,
+        result: { ...result.payload, __message_id: result.messageId },
+      };
       socket.write(encodeFrame(resp));
     } catch (err) {
       const error = err instanceof CardSendTimeout ? 'timeout' : 'send-failed';

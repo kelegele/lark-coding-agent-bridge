@@ -119,7 +119,8 @@ describe('IpcServer', () => {
     const resp = decodeFrame(respLine!);
     expect(isCardSendResponse(resp)).toBe(true);
     if (isCardSendResponse(resp) && resp.ok) {
-      expect(resp.result).toEqual({ choice: 'a', __operator: { openId: 'ou_alice', name: 'Alice' } });
+      expect(resp.result).toMatchObject({ choice: 'a', __operator: { openId: 'ou_alice', name: 'Alice' } });
+      expect(resp.result.__message_id).toMatch(/^om_/);
     }
   });
 
