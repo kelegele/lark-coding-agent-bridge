@@ -161,6 +161,40 @@ If a profile was created with the wrong agent kind, stop or unregister any match
 
 DMs do not require an @ mention. Groups and topic groups require `@bot` by default; `@all` is ignored. Cloud-doc comments in supported document types run when the bot is mentioned.
 
+## Agent-driven interactive cards (`card send`)
+
+The agent (claude/codex subprocess) can send interactive cards with buttons or forms and receive the click payload back into its **active run** — so it can continue processing in the same session instead of waiting for a text reply.
+
+The agent calls (via its bash tool):
+
+```bash
+lark-channel-bridge card send \
+  --chat-id <oc_xxx> \
+  --card <path-to-card.json | -> \   # - reads JSON from stdin
+  --timeout <sec>                    # default 300, max 3600
+```
+
+The daemon signs every button `value` carrying `__bridge_cb: true` with a domain-separated HMAC key, sends the card via its WebSocket channel, and blocks until a click arrives (or the timeout fires). The click payload — business fields plus `__operator` (who clicked), with `__bridge_cb`/`bridge_token`/`action` stripped — is printed to stdout as one JSON line. Exit codes: `0` success, `124` timeout, `2` bad card JSON, `1` other.
+
+Card JSON example (v1 action style):
+
+```json
+{
+  "elements": [
+    { "tag": "action", "actions": [
+      { "tag": "button", "text": { "tag": "plain_text", "content": "方案A" },
+        "value": { "__bridge_cb": true, "action": "choose", "choice": "a" } },
+      { "tag": "button", "text": { "tag": "plain_text", "content": "方案B" },
+        "value": { "__bridge_cb": true, "action": "choose", "choice": "b" } }
+    ]}
+  ]
+}
+```
+
+Multi-button cards: the first valid click resolves and returns; later clicks are silently ignored. Topic groups: add `--thread <root message id>` to send the card into a specific topic. Display-only cards (no click回流) still use `lark-cli im send-card` without `__bridge_cb`.
+
+The agent subprocess inherits `LARK_CHANNEL_IPC_SOCKET` / `LARK_CHANNEL_IPC_SECRET` env vars from the daemon, so `card send` auto-connects to the running bridge — no manual endpoint config. The CLI falls back to the process registry when env vars are absent (e.g. invoked outside an agent run).
+
 ## Reply Display and COT
 
 `/config` controls three presentation settings:

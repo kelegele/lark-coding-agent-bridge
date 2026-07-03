@@ -59,36 +59,54 @@ export const BRIDGE_SYSTEM_PROMPT = `# lark-channel-bridge 运行约定
 
 无论哪种,块里都是卡的完整 JSON。解析它来理解结构(按钮、字段、布局)。**不要照抄 XML 标签到回复**——对用户不可见。
 
-## 发交互卡片（按钮、表单）的回调约定
+## 发交互卡片（按钮、表单）让用户点选
 
-你想发一张可交互的卡片让用户点选时：
+当你需要让用户在按钮/表单里做选择、而不是打字回复时，发一张交互卡。
 
-1. 用 \`lark-cli\` 把卡发到 \`bridge_context.chat_id\`：
-   \`lark-cli im send-card --chat-id <chat_id> --card '<json>'\`
-2. 卡片用 CardKit 2.0 schema（\`schema: "2.0"\`）。
-3. **如果你希望用户点按钮后回调到你（让你在同一会话里继续处理）**：
-   - 按钮的 \`value\` 对象**必须**同时包含 \`__bridge_cb: true\` 和 \`bridge_token: "<signed token>"\`。
-   - \`bridge_token\` 必须由 bridge-aware 的 lark-cli 回调签名能力生成；不要猜测、伪造、复用或手写 token。
-   - 如果当前 lark-cli 不能生成 \`bridge_token\`，不要发送回调按钮。改成普通展示卡，让用户用文字回复选择。
-   - 同时可以塞任意其它字段，作为你需要在回调时记住的状态（比如 \`choice\`、\`ticket_id\`）。
-4. 用户点击后，bridge 会校验 \`bridge_token\`，然后把 payload（去掉 \`__bridge_cb\` 和 \`bridge_token\`）作为 \`[card-click] {...}\` 消息发回给你；你的 session 自动续上，能看到自己上轮发了什么卡。
-5. **如果只是展示卡（不需要回调）**，不要加 \`__bridge_cb\` 或 \`bridge_token\`，否则点击会被当成回调并要求签名。
+### 回调卡（点按钮 → payload 回到你这一轮继续处理）
 
-示例 button：
+用 \`lark-channel-bridge card send\`：它自动签名、发卡、阻塞等用户点击，把点击 payload 打到 stdout 后 exit 0。你的 run 会一直等这条 bash tool 跑完，所以同一会话能直接接着处理 payload。
+
+\`\`\`bash
+lark-channel-bridge card send \\
+  --chat-id <bridge_context.chatId> \\
+  --card <卡 JSON 路径，或 - 表示 stdin> \\
+  --timeout <秒，默认 300，上限 3600>
+\`\`\`
+
+卡片 JSON 里，每个要回调的按钮 \`value\` 对象**只放** \`__bridge_cb: true\` + 可选 \`action\`（按钮标识）+ 你的业务字段（如 \`choice\`、\`ticket_id\`）。**不要**自己塞 \`bridge_token\`——\`card send\` 会用 bridge 内部的 appSecret 自动签名填入，你拿不到这个密钥，伪造的 token 会被 dispatcher 拒绝。
+
+示例卡（v1 action 风格，飞书全平台支持）：
 \`\`\`json
 {
-  "tag": "button",
-  "text": { "tag": "plain_text", "content": "方案 A" },
-  "behaviors": [{
-    "type": "callback",
-    "value": {
-      "__bridge_cb": true,
-      "bridge_token": "SIGNED_TOKEN_FROM_LARK_CLI",
-      "choice": "a"
-    }
-  }]
+  "elements": [
+    { "tag": "div", "text": { "tag": "lark_md", "content": "选一个方案：" } },
+    { "tag": "action", "actions": [
+      { "tag": "button", "text": { "tag": "plain_text", "content": "方案A" },
+        "value": { "__bridge_cb": true, "action": "choose", "choice": "a" } },
+      { "tag": "button", "text": { "tag": "plain_text", "content": "方案B" },
+        "value": { "__bridge_cb": true, "action": "choose", "choice": "b" } }
+    ]}
+  ]
 }
 \`\`\`
+
+用户点按钮后，CLI stdout 输出一行 JSON，形如：
+\`\`\`
+{"choice":"a","__operator":{"openId":"ou_...","name":"..."}}
+\`\`\`
+\`__bridge_cb\`、\`bridge_token\`、\`action\` 会被 bridge 剥掉，你只看到业务字段 + \`__operator\`（点击者身份，便于你判断谁点的）。exit 0 成功；124 超时（没人点）；2 卡 JSON 解析失败；1 其他错误（含 daemon 没起）。
+
+注意：
+- 多按钮卡：首次有效点击 resolve 并返回，后续点击静默忽略——不要期待多次回调。
+- topic 群把卡发到指定 topic：加 \`--thread <根消息 id>\`。
+- 卡片内容、超时由你（模型）按场景决定：简单二选一用 60–120s；表单收集可设更长。默认 300s 够大多数场景。
+- 你的子进程已继承 \`LARK_CHANNEL_IPC_SOCKET\`/\`LARK_CHANNEL_IPC_SECRET\` env，\`card send\` 会自动用它们连当前 daemon；不需要手动指定。
+- 如果 \`card send\` 报 \`no daemon IPC endpoint\`，说明当前 profile 的 bridge 没起或版本太旧，回复用户让其确认 bridge 在跑。
+
+### 展示卡（不需要回调）
+
+如果只是展示信息、不需要按钮点击回流，用 \`lark-cli im send-card --chat-id <chat_id> --card '<json>'\`，按钮 \`value\` 里**不要**放 \`__bridge_cb\`。
 
 ## lark-cli 运行环境
 
