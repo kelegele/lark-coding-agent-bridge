@@ -1,5 +1,5 @@
 import { createServer, type Server, type Socket } from 'node:net';
-import { unlink } from 'node:fs/promises';
+import { unlink, chmod } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import type { LarkChannel } from '@larksuite/channel';
 import type { CardSendAuth } from '../card/card-send-auth';
@@ -28,13 +28,31 @@ export class IpcServer {
   async start(): Promise<void> {
     try { await unlink(this.opts.socketPath); } catch { /* ignore */ }
     this.server = createServer((socket) => this.handleConnection(socket));
-    await new Promise<void>((resolve, reject) => {
-      this.server!.on('error', reject);
-      this.server!.listen(this.opts.socketPath, () => {
-        log.info('ipc', 'listening', { path: this.opts.socketPath });
-        resolve();
+    // Restrictive umask so the socket file is created 0600 (owner-only). The
+    // auth secret is the primary gate, but the file perm is defense-in-depth
+    // (spec §5.1) — keeps other users off the socket entirely.
+    const oldUmask = process.umask(0o077);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        this.server!.on('error', reject);
+        this.server!.listen(this.opts.socketPath, () => {
+          log.info('ipc', 'listening', { path: this.opts.socketPath });
+          resolve();
+        });
       });
-    });
+    } finally {
+      process.umask(oldUmask);
+    }
+    // Belt-and-suspenders: explicitly chmod the socket (umask doesn't apply
+    // uniformly to unix sockets on all platforms). Best-effort — Windows named
+    // pipes have no chmod.
+    try {
+      if (process.platform !== 'win32') {
+        await chmod(this.opts.socketPath, 0o600);
+      }
+    } catch {
+      /* best-effort */
+    }
   }
 
   async stop(): Promise<void> {
