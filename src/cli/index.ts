@@ -24,6 +24,7 @@ import {
   runServiceUnregister,
 } from './commands/service';
 import { runStart } from './commands/start';
+import { runCardSend } from './commands/card';
 
 const program = new Command();
 
@@ -240,6 +241,32 @@ secrets
   .action(async (opts: { appId: string; profile?: string }) => {
     await runSecretsRemove(opts.appId, { profile: opts.profile });
   });
+
+const card = program
+  .command('card')
+  .description('Send interactive cards (agent card-callback feature)');
+
+card
+  .command('send')
+  .description(
+    'Send an interactive card and wait for a button click. Outputs the click payload JSON on stdout.',
+  )
+  .requiredOption('--chat-id <oc>', 'target chat id')
+  .requiredOption('--card <path|->', 'card JSON file path, or - for stdin')
+  .option('--timeout <sec>', 'wait timeout in seconds (default 300, max 3600)', (v: string) =>
+    Number(v),
+  )
+  .option('--profile <name>', 'profile name (defaults to active profile)')
+  .action(
+    async (opts: { chatId: string; card: string; timeout?: number; profile?: string }) => {
+      await runCardSend({
+        chatId: opts.chatId,
+        cardPath: opts.card,
+        timeoutSec: opts.timeout,
+        profile: opts.profile,
+      });
+    },
+  );
 
 program.parseAsync(process.argv).catch((err: unknown) => {
   const diagnostic = getAgentPreflightDiagnostic(err);
