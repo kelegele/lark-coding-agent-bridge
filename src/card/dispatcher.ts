@@ -100,6 +100,26 @@ export async function handleCardAction(deps: CardDispatchDeps): Promise<void> {
         openId: operatorId,
         name: deps.evt.operator.name,
       });
+      // Patch the card face immediately to disable buttons — gives the user
+      // instant "已选" feedback before the agent updates it. Best-effort:
+      // a patch failure must not block the click resolve.
+      const waiter = deps.cardSendWaiters?.get(scope, deps.evt.messageId);
+      if (waiter) {
+        const disabled = disableCallbackButtons(waiter.card);
+        try {
+          deps.channel.updateCard(deps.evt.messageId, disabled).catch((err) =>
+            log.warn('cardAction', 'card-send-disable-patch-failed', {
+              messageId: deps.evt.messageId,
+              err: err instanceof Error ? err.message : String(err),
+            }),
+          );
+        } catch (err) {
+          log.warn('cardAction', 'card-send-disable-patch-failed', {
+            messageId: deps.evt.messageId,
+            err: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
       if (deps.cardSendWaiters?.tryResolve(scope, deps.evt.messageId, stripped)) return;
       log.info('cardAction', 'card-send-no-waiter', { scope, messageId: deps.evt.messageId });
       return;
@@ -305,6 +325,43 @@ function verifyCardSendToken(
 
 function isSignedBridgeCallback(payload: Record<string, unknown>): boolean {
   return BRIDGE_CALLBACK_MARKER in payload || typeof payload.bridge_token === 'string';
+}
+
+/**
+ * Deep-clone a signed card and strip every `__bridge_cb` button's callback
+ * markers (`__bridge_cb`, `bridge_token`, `action`), replacing them with a
+ * non-callback `__selected: true` flag. The result is sent via
+ * `channel.updateCard` so the user sees buttons become inert immediately
+ * after the first click — no loading-then-revert, no repeat clicks. The
+ * agent later updates the same card to show which option was chosen.
+ */
+function disableCallbackButtons(card: unknown): object {
+  const clone = structuredClone(card) as object;
+  walk(clone);
+  return clone;
+
+  function walk(node: unknown): void {
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item);
+      return;
+    }
+    if (node && typeof node === 'object') {
+      const obj = node as Record<string, unknown>;
+      const value = obj.value;
+      if (value && typeof value === 'object') {
+        const v = value as Record<string, unknown>;
+        if (v.__bridge_cb === true) {
+          delete v.__bridge_cb;
+          delete v.bridge_token;
+          delete v.action;
+          v.__selected = true;
+        }
+      }
+      for (const key of Object.keys(obj)) {
+        if (key !== 'value') walk(obj[key]);
+      }
+    }
+  }
 }
 
 /** Turn a button payload like {cmd:'ws.use', name:'proj-a'} into the arg

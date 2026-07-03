@@ -45,6 +45,7 @@ export async function sendCardAndWait(opts: SendCardAndWaitOptions): Promise<Sen
       reject: (err) => { clearTimeout(timer); opts.waiters.delete(opts.resolvedScope, messageId); reject(err); },
       timer,
       firstClickWon: false,
+      card: signedCard,
     });
   });
 }

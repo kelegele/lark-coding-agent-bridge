@@ -3,6 +3,10 @@ export interface CardSendWaiter {
   reject: (err: Error) => void;
   timer: ReturnType<typeof setTimeout>;
   firstClickWon: boolean;
+  /** The signed card (post signCardButtons) — used by the dispatcher to
+   * patch the card face immediately on click, disabling buttons so the user
+   * sees instant feedback before the agent updates it to "已选". */
+  card: unknown;
 }
 
 /**

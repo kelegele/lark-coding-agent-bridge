@@ -7,7 +7,7 @@ describe('CardSendWaiters', () => {
     const resolve = vi.fn();
     const reject = vi.fn();
     const timer = setTimeout(() => {}, 100_000);
-    w.set('oc_1', 'om_1', { resolve, reject, timer, firstClickWon: false });
+    w.set('oc_1', 'om_1', { resolve, reject, timer, firstClickWon: false, card: {} });
 
     expect(w.get('oc_1', 'om_1')).toBeDefined();
     expect(w.get('oc_1', 'om_other')).toBeUndefined();
@@ -16,7 +16,7 @@ describe('CardSendWaiters', () => {
     w.delete('oc_1', 'om_1');
     expect(w.get('oc_1', 'om_1')).toBeUndefined();
     // Inner map is cleaned up when empty.
-    w.set('oc_1', 'om_2', { resolve, reject, timer, firstClickWon: false });
+    w.set('oc_1', 'om_2', { resolve, reject, timer, firstClickWon: false, card: {} });
     expect(w.get('oc_1', 'om_2')).toBeDefined();
   });
 
@@ -25,7 +25,7 @@ describe('CardSendWaiters', () => {
     const resolve = vi.fn();
     const reject = vi.fn();
     const timer = setTimeout(() => {}, 100_000);
-    w.set('oc_1', 'om_1', { resolve, reject, timer, firstClickWon: false });
+    w.set('oc_1', 'om_1', { resolve, reject, timer, firstClickWon: false, card: {} });
 
     expect(w.tryResolve('oc_1', 'om_1', { choice: 'a' })).toBe(true);
     expect(resolve).toHaveBeenCalledTimes(1);
@@ -45,8 +45,8 @@ describe('CardSendWaiters', () => {
     const w = new CardSendWaiters();
     const r1 = vi.fn();
     const r2 = vi.fn();
-    w.set('oc_1', 'om_1', { resolve: vi.fn(), reject: r1, timer: setTimeout(() => {}, 100_000), firstClickWon: false });
-    w.set('oc_1', 'om_2', { resolve: vi.fn(), reject: r2, timer: setTimeout(() => {}, 100_000), firstClickWon: false });
+    w.set('oc_1', 'om_1', { resolve: vi.fn(), reject: r1, timer: setTimeout(() => {}, 100_000), firstClickWon: false, card: {} });
+    w.set('oc_1', 'om_2', { resolve: vi.fn(), reject: r2, timer: setTimeout(() => {}, 100_000), firstClickWon: false, card: {} });
 
     const err = new Error('shutdown');
     const n = w.rejectAll(err);
@@ -70,7 +70,7 @@ describe('CardSendWaiters', () => {
         waiter.reject(new Error('timeout'));
       }
     }, 5_000);
-    w.set('oc_1', 'om_1', { resolve, reject, timer, firstClickWon: false });
+    w.set('oc_1', 'om_1', { resolve, reject, timer, firstClickWon: false, card: {} });
 
     vi.advanceTimersByTime(5_000);
     expect(reject).toHaveBeenCalledWith(new Error('timeout'));

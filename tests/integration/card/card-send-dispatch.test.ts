@@ -142,7 +142,7 @@ describe('card-send dispatch (bridge_card.v1)', () => {
     const resolve = vi.fn();
     const reject = vi.fn();
     h.cardSendWaiters.set('oc_group', 'om_card', {
-      resolve, reject, timer: setTimeout(() => {}, 100_000), firstClickWon: false,
+      resolve, reject, timer: setTimeout(() => {}, 100_000), firstClickWon: false, card: {},
     });
 
     await h.dispatch({
@@ -175,7 +175,7 @@ describe('card-send dispatch (bridge_card.v1)', () => {
     const h = await createHarness();
     const resolve = vi.fn();
     h.cardSendWaiters.set('oc_group', 'om_card', {
-      resolve, reject: vi.fn(), timer: setTimeout(() => {}, 100_000), firstClickWon: false,
+      resolve, reject: vi.fn(), timer: setTimeout(() => {}, 100_000), firstClickWon: false, card: {},
     });
     const token = h.cardToken('choose', { nonce: 'n3' });
     const parts = token.split('.');
@@ -214,7 +214,7 @@ describe('card-send dispatch (bridge_card.v1)', () => {
     const h = await createHarness();
     const resolve = vi.fn();
     h.cardSendWaiters.set('oc_group', 'om_card', {
-      resolve, reject: vi.fn(), timer: setTimeout(() => {}, 100_000), firstClickWon: false,
+      resolve, reject: vi.fn(), timer: setTimeout(() => {}, 100_000), firstClickWon: false, card: {},
     });
     await h.dispatch({
       __bridge_cb: true,
