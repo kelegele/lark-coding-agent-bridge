@@ -89,10 +89,14 @@ function sendAndReceive(
 ): Promise<CardSendResponse> {
   return new Promise((resolve, reject) => {
     const sock = connect(endpoint.socketPath);
+    // CLI socket waits as long as the daemon does (timeoutMs) + a 10s buffer
+    // for the click-resolve + IPC round-trip. The old fixed 5s timeout killed
+    // the socket before the user could click, surfacing as a bogus "connect
+    // timeout" while the daemon kept waiting.
     const timeout = setTimeout(() => {
       sock.destroy();
-      reject(new Error('connect timeout'));
-    }, 5_000);
+      reject(new Error('response timeout'));
+    }, req.timeoutMs + 10_000);
     let buf = '';
     sock.on('connect', () => {
       sock.write(encodeFrame(authFrame));
