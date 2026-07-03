@@ -342,6 +342,16 @@ export async function runStart(opts: StartOptions): Promise<void> {
           );
         }
 
+        if (bridge.ipcSocketPath && bridge.ipcSecret) {
+          await updateEntry(
+            entry.id,
+            { ipcSocket: bridge.ipcSocketPath, ipcSecret: bridge.ipcSecret },
+            appPaths.userRegistryFile,
+          ).catch((err) =>
+            log.warn('registry', 'update-failed', { step: 'ipc', err: String(err) }),
+          );
+        }
+
         process.on('SIGINT', () => void stop('SIGINT'));
         process.on('SIGTERM', () => void stop('SIGTERM'));
         process.on('beforeExit', () => {

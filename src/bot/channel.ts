@@ -5,6 +5,7 @@ import type {
 } from '@larksuite/channel';
 import { createLarkChannel } from '@larksuite/channel';
 import { dirname, join } from 'node:path';
+import { createHash, randomBytes } from 'node:crypto';
 import { claudeCapability, codexCapability } from '../agent/capability';
 import {
   buildAgentPrompt,
@@ -16,6 +17,9 @@ import type { AgentAdapter, AgentEvent } from '../agent/types';
 import { handleCardAction } from '../card/dispatcher';
 import { CallbackAuth } from '../card/callback-auth';
 import { CallbackNonceStore } from '../card/callback-store';
+import { CardSendAuth } from '../card/card-send-auth';
+import { CardSendWaiters } from '../card/card-send-waiter';
+import { IpcServer } from '../daemon/ipc-server';
 import { renderCard } from '../card/run-renderer';
 import {
   finalizeIfRunning,
@@ -163,6 +167,8 @@ function stringifyArgs(args: unknown[]): string {
 
 export interface BridgeChannel {
   channel: LarkChannel;
+  ipcSocketPath?: string;
+  ipcSecret?: string;
   disconnect(): Promise<void>;
 }
 
@@ -173,7 +179,7 @@ export interface StartChannelDeps {
   sessionCatalog?: SessionCatalog;
   workspaces: WorkspaceStore;
   controls: Controls;
-  appPaths?: Pick<AppPaths, 'secretsFile' | 'keystoreSaltFile' | 'mediaDir'>;
+  appPaths?: Pick<AppPaths, 'secretsFile' | 'keystoreSaltFile' | 'mediaDir' | 'profileDir'>;
 }
 
 export async function startChannel(deps: StartChannelDeps): Promise<BridgeChannel> {
@@ -202,6 +208,31 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
         nonceStore: callbackNonceStore,
       })
     : undefined;
+  // Card-send callback infra (PR1c). cardSendAuth reuses the same appSecret +
+  // nonce store (namespaced internally) as callbackAuth.
+  const cardSendAuth = callbackNonceStore
+    ? new CardSendAuth({
+        keys: [{ version: 1, secret: appSecret }],
+        nonceStore: callbackNonceStore,
+      })
+    : undefined;
+  const cardSendWaiters = new CardSendWaiters();
+
+  // IPC server for `lark-channel-bridge card send` (PR1c-2b). Socket path is
+  // short (under ~/.lark-channel/ipc-<hash>.sock) to stay under macOS's 104-
+  // char unix socket limit. Secret is random per-startup. The IpcServer is
+  // constructed + started after `channel` exists (see below).
+  let ipcServer: IpcServer | undefined;
+  let ipcSocketPath: string | undefined;
+  let ipcSecret: string | undefined;
+  if (cardSendAuth && deps.appPaths?.profileDir) {
+    const profileName =
+      deps.appPaths.profileDir.split('/').filter(Boolean).pop() ?? 'default';
+    const hash = createHash('sha256').update(profileName).digest('hex').slice(0, 8);
+    const rootDir = dirname(deps.appPaths.profileDir);
+    ipcSocketPath = join(rootDir, `ipc-${hash}.sock`);
+    ipcSecret = randomBytes(32).toString('hex');
+  }
   const activePolicyFingerprints = new Map<string, string>();
   const cotClient = new CotClient({
     tenant: cfg.accounts.app.tenant,
@@ -362,6 +393,8 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
           chatModeCache,
           callbackAuth,
           callbackPolicyFingerprintForScope: (scope) => activePolicyFingerprints.get(scope),
+          cardSendAuth,
+          cardSendWaiters,
         });
       }).catch((err) => log.fail('cardAction', err));
     },
@@ -456,14 +489,49 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
     forceReconnect: () => controls.restart(),
   });
 
+  // Start the IPC server now that `channel` exists. Best-effort — a failure
+  // here must not crash the daemon; the CLI falls back to the registry entry
+  // written by start.ts (or env vars set by the parent process).
+  if (ipcServer && ipcSocketPath && ipcSecret && cardSendAuth) {
+    ipcServer = new IpcServer({
+      socketPath: ipcSocketPath,
+      secret: ipcSecret,
+      channel,
+      cardSendAuth,
+      cardSendWaiters,
+    });
+    try {
+      await ipcServer.start();
+      // Inject into process.env so agent subprocesses (spawned via
+      // mergeProcessEnv) inherit the endpoint — the `card send` CLI reads it
+      // from env first.
+      process.env.LARK_CHANNEL_IPC_SOCKET = ipcSocketPath;
+      process.env.LARK_CHANNEL_IPC_SECRET = ipcSecret;
+    } catch (err) {
+      log.warn('ipc', 'start-failed', {
+        message: err instanceof Error ? err.message : String(err),
+      });
+      ipcServer = undefined;
+      ipcSocketPath = undefined;
+      ipcSecret = undefined;
+    }
+  }
+
   return {
     channel,
+    ipcSocketPath,
+    ipcSecret,
     disconnect: async () => {
       activeRuns.pauseNewRuns('bridge-disconnect');
       ownerRefresh.stop();
       knownChatsRefresh.stop();
       keepalive.stop();
       pending.cancelAll();
+      try {
+        await ipcServer?.stop();
+      } catch {
+        /* best-effort */
+      }
       const [disconnectResult, stopAllResult, ...flushResults] = await Promise.allSettled([
         channel.disconnect(),
         activeRuns.stopAll(),
