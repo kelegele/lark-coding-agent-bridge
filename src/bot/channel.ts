@@ -492,7 +492,7 @@ export async function startChannel(deps: StartChannelDeps): Promise<BridgeChanne
   // Start the IPC server now that `channel` exists. Best-effort — a failure
   // here must not crash the daemon; the CLI falls back to the registry entry
   // written by start.ts (or env vars set by the parent process).
-  if (ipcServer && ipcSocketPath && ipcSecret && cardSendAuth) {
+  if (ipcSocketPath && ipcSecret && cardSendAuth) {
     ipcServer = new IpcServer({
       socketPath: ipcSocketPath,
       secret: ipcSecret,
