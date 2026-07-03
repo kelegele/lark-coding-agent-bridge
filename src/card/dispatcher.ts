@@ -120,7 +120,15 @@ export async function handleCardAction(deps: CardDispatchDeps): Promise<void> {
           });
         }
       }
-      if (deps.cardSendWaiters?.tryResolve(scope, deps.evt.messageId, stripped)) return;
+      if (deps.cardSendWaiters?.tryResolve(scope, deps.evt.messageId, stripped)) {
+        log.info('cardAction', 'card-send-resolved', {
+          scope,
+          messageId: deps.evt.messageId,
+          operator: operatorId.slice(-6),
+          action,
+        });
+        return;
+      }
       log.info('cardAction', 'card-send-no-waiter', { scope, messageId: deps.evt.messageId });
       return;
     }

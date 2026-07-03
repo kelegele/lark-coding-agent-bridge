@@ -104,6 +104,12 @@ export class IpcServer {
         result: { ...result.payload, __message_id: result.messageId },
       };
       socket.write(encodeFrame(resp));
+      log.info('ipc', 'card-sent', {
+        id: req.id,
+        chatId: req.chatId,
+        messageId: result.messageId,
+        scope: resolvedScope,
+      });
     } catch (err) {
       const error = err instanceof CardSendTimeout ? 'timeout' : 'send-failed';
       const message = err instanceof Error ? err.message : String(err);
